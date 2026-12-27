@@ -7,6 +7,7 @@ pub struct AppConfig {
     pub password: Option<String>,
     pub max_password_attempts: u32,
     pub password_cooldown: Duration,
+    pub trust_proxy: bool,
     pub root_dir: PathBuf,
     pub hostname: String,
     pub allow_insecure_tls: bool,

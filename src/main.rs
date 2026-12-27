@@ -40,6 +40,10 @@ struct Cli {
     #[arg(long, value_name = "MINUTES", default_value_t = 30)]
     password_cooldown: u32,
 
+    /// Count wrong passwords by the X-Forwarded-For address of a reverse proxy on this machine
+    #[arg(long)]
+    trust_proxy: bool,
+
     /// Send a file or folder directly without starting a web panel
     #[arg(long)]
     file: Option<PathBuf>,
@@ -167,16 +171,20 @@ async fn main() -> anyhow::Result<()> {
                 .await;
             }
 
-            run_server(
-                cli.port,
-                cli.target,
-                cli.password,
-                cli.max_password_attempts,
-                Duration::from_secs(u64::from(cli.password_cooldown) * 60),
-                cli.allow_insecure_tls,
-                cli.disable_ui,
-            )
-            .await
+            let config = AppConfig {
+                target: cli.target,
+                password: cli.password,
+                max_password_attempts: cli.max_password_attempts,
+                password_cooldown: Duration::from_secs(u64::from(cli.password_cooldown) * 60),
+                trust_proxy: cli.trust_proxy,
+                root_dir: std::env::current_dir()?,
+                hostname: hostname::get()
+                    .map(|h| h.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| "unknown".to_string()),
+                allow_insecure_tls: cli.allow_insecure_tls,
+                disable_ui: cli.disable_ui,
+            };
+            run_server(cli.port, config).await
         }
     }
 }
@@ -218,34 +226,14 @@ fn start_daemon() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn run_server(
-    port: Option<u16>,
-    target: Option<String>,
-    password: Option<String>,
-    max_password_attempts: u32,
-    password_cooldown: Duration,
-    allow_insecure_tls: bool,
-    disable_ui: bool,
-) -> anyhow::Result<()> {
-    let config = AppConfig {
-        target: target.clone(),
-        password: password.clone(),
-        max_password_attempts,
-        password_cooldown,
-        root_dir: std::env::current_dir()?,
-        hostname: hostname::get()
-            .map(|h| h.to_string_lossy().to_string())
-            .unwrap_or_else(|_| "unknown".to_string()),
-        allow_insecure_tls,
-        disable_ui,
-    };
-
+async fn run_server(port: Option<u16>, config: AppConfig) -> anyhow::Result<()> {
     let state = Arc::new(server::AppState::new(config.clone()));
 
     if let Some(ref target) = config.target {
         let target = target.clone();
         let state_clone = state.clone();
         let password = config.password.clone();
+        let allow_insecure_tls = config.allow_insecure_tls;
         tokio::spawn(async move {
             if let Err(e) =
                 client::connect_to_remote(&target, &password, allow_insecure_tls, state_clone).await

@@ -22,8 +22,8 @@ struct Failures {
 pub enum Attempt {
     Accepted,
     Wrong,
-    /// The password was not checked. Holds the time left.
-    CoolingDown(Duration),
+    /// The password was not checked. Holds the seconds left, rounded up.
+    CoolingDown(u64),
 }
 
 impl PasswordGuard {
@@ -39,27 +39,32 @@ impl PasswordGuard {
     /// so parallel attempts cannot get past the limit.
     pub fn attempt(&self, client: IpAddr, is_correct: impl FnOnce() -> bool) -> Attempt {
         let mut failures = self.failures.lock().unwrap();
-        failures.retain(|_, f| f.last.elapsed() < self.cooldown);
+        let now = Instant::now();
+        failures.retain(|_, f| now.duration_since(f.last) < self.cooldown);
 
         if let Some(f) = failures.get(&client).filter(|f| f.count >= self.max_attempts) {
-            return Attempt::CoolingDown(self.cooldown.saturating_sub(f.last.elapsed()));
+            let left = self.cooldown - now.duration_since(f.last);
+            return Attempt::CoolingDown(left.as_secs_f64().ceil() as u64);
         }
         if is_correct() {
             failures.remove(&client);
             return Attempt::Accepted;
         }
 
-        let now = Instant::now();
         let f = failures.entry(client).or_insert(Failures { count: 0, last: now });
         f.count += 1;
         f.last = now;
-        tracing::warn!("Wrong password from {client} ({} in a row)", f.count);
+        tracing::warn!(
+            "Wrong password from {client} ({} of {})",
+            f.count,
+            self.max_attempts
+        );
         Attempt::Wrong
     }
 }
 
-pub fn cooldown_message(left: Duration) -> String {
-    let minutes = left.as_secs().div_ceil(60).max(1);
+pub fn cooldown_message(seconds: u64) -> String {
+    let minutes = seconds.div_ceil(60);
     let unit = if minutes == 1 { "minute" } else { "minutes" };
     format!("Too many wrong passwords. Try again in {minutes} {unit}.")
 }
@@ -67,15 +72,16 @@ pub fn cooldown_message(left: Duration) -> String {
 /// The address to count attempts for.
 ///
 /// A reverse proxy on this machine connects from loopback and appends the real client
-/// to X-Forwarded-For. Clients can write the entries before the last one, and anyone
-/// connecting directly can write all of them, so nothing else is trusted.
-pub fn client_address(peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+/// to X-Forwarded-For. Clients can write the entries before the last one. Tunnels also
+/// connect from loopback but append nothing, so the header only counts with
+/// `trust_proxy`.
+pub fn client_address(peer: SocketAddr, headers: &HeaderMap, trust_proxy: bool) -> IpAddr {
     let peer = peer.ip().to_canonical();
     let forwarded = headers
         .get_all("x-forwarded-for")
         .iter()
         .next_back()
-        .filter(|_| peer.is_loopback())
+        .filter(|_| trust_proxy && peer.is_loopback())
         .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
 
     match forwarded.unwrap_or(peer).to_canonical() {
@@ -93,15 +99,17 @@ mod tests {
 
     #[test]
     fn cooldown_ends() {
-        let guard = PasswordGuard::new(2, Duration::from_millis(100));
+        let guard = PasswordGuard::new(2, Duration::from_secs(1));
+        let refused = || guard.attempt(CLIENT, || panic!("checked during cooldown"));
         assert_eq!(guard.attempt(CLIENT, || false), Attempt::Wrong);
         assert_eq!(guard.attempt(CLIENT, || false), Attempt::Wrong);
-        assert!(matches!(
-            guard.attempt(CLIENT, || panic!("checked during cooldown")),
-            Attempt::CoolingDown(_)
-        ));
+        assert_eq!(refused(), Attempt::CoolingDown(1));
 
-        std::thread::sleep(Duration::from_millis(120));
+        // Trying again in the meantime does not extend it
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(refused(), Attempt::CoolingDown(1));
+        std::thread::sleep(Duration::from_millis(600));
+
         // The count starts over too, so one more mistake does not lock again
         assert_eq!(guard.attempt(CLIENT, || false), Attempt::Wrong);
         assert_eq!(guard.attempt(CLIENT, || true), Attempt::Accepted);
@@ -109,21 +117,23 @@ mod tests {
 
     #[test]
     fn message_rounds_up() {
-        let message = |secs| cooldown_message(Duration::from_secs(secs));
-        assert!(message(1799).contains("30 minutes"));
-        assert!(message(60).contains("1 minute."));
-        assert!(message(0).contains("1 minute."));
+        assert!(cooldown_message(1741).contains("30 minutes."));
+        assert!(cooldown_message(61).contains("2 minutes."));
+        assert!(cooldown_message(1).contains("1 minute."));
     }
 
     #[test]
     fn client_addresses() {
-        let address = |peer: &str, forwarded: &[&str]| {
+        let address_with = |trust_proxy: bool, peer: &str, forwarded: &[&str]| {
             let mut headers = HeaderMap::new();
             for value in forwarded {
                 headers.append("x-forwarded-for", value.parse().unwrap());
             }
-            client_address(peer.parse().unwrap(), &headers).to_string()
+            client_address(peer.parse().unwrap(), &headers, trust_proxy).to_string()
         };
+        assert_eq!(address_with(false, "127.0.0.1:5000", &["1.1.1.1"]), "127.0.0.1");
+
+        let address = |peer: &str, forwarded: &[&str]| address_with(true, peer, forwarded);
         assert_eq!(address("192.168.0.9:5000", &[]), "192.168.0.9");
         assert_eq!(address("192.168.0.9:5000", &["1.1.1.1"]), "192.168.0.9");
         assert_eq!(address("127.0.0.1:5000", &[]), "127.0.0.1");

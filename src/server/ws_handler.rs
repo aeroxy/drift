@@ -34,7 +34,7 @@ pub async fn ws_upgrade(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let signed_in = access.is_signed_in(&headers);
-    let client = client_address(peer, &headers);
+    let client = client_address(peer, &headers, state.config.trust_proxy);
     ws.on_upgrade(move |socket| handle_connection(socket, state, client, signed_in))
 }
 
@@ -170,7 +170,7 @@ async fn handle_connection(
             let refusal = match attempt {
                 Attempt::Accepted => None,
                 Attempt::Wrong => Some("authentication failed".to_string()),
-                Attempt::CoolingDown(left) => Some(cooldown_message(left)),
+                Attempt::CoolingDown(seconds) => Some(cooldown_message(seconds)),
             };
             if let Some(message) = refusal {
                 let _ = sender

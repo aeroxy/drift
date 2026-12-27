@@ -131,7 +131,7 @@ drift --port 9000 --target 192.168.0.2:8000 --password mysecret
 
 With `--password`, other drifts need the password to connect, and the web UI asks for it before showing any files. Restarting drift signs browsers out.
 
-After 3 wrong passwords, a client has to wait 30 minutes before it can try again. Adjust this with `--max-password-attempts` and `--password-cooldown` (in minutes, `0` turns it off).
+After 3 wrong passwords, a client has to wait 30 minutes before it can try again. Adjust this with `--max-password-attempts` and `--password-cooldown` (in minutes, `0` turns it off). Behind a reverse proxy, see [wiki/cli.md](wiki/cli.md#wrong-passwords-behind-a-proxy).
 
 Without `--password`, drift is public: everyone who can reach the port can browse, connect and copy files, from the web UI or from another drift.
 

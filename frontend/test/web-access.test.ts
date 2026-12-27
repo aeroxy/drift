@@ -371,8 +371,14 @@ describe('cooldown after wrong passwords', () => {
     }
   }, 30_000);
 
-  it('counts each client behind a local reverse proxy separately', async () => {
+  it('ignores X-Forwarded-For by default', async () => {
     await start();
+    for (let i = 0; i < 3; i++) await signIn('wrong', `203.0.113.${i}`);
+    expect((await signIn(PASSWORD, '203.0.113.9')).status).toBe(429);
+  }, 30_000);
+
+  it('counts each client behind a local reverse proxy separately with --trust-proxy', async () => {
+    await start('--trust-proxy');
     for (let i = 0; i < 3; i++) await signIn('wrong', `198.51.100.${i}, 203.0.113.1`);
     expect((await signIn(PASSWORD, '203.0.113.1')).status).toBe(429);
     expect((await signIn(PASSWORD, '203.0.113.2')).status).toBe(204);

@@ -244,6 +244,7 @@ mod tests {
             password: None,
             max_password_attempts: 3,
             password_cooldown: std::time::Duration::from_secs(1800),
+            trust_proxy: false,
             root_dir: PathBuf::from("."),
             hostname: "test-host".to_string(),
             allow_insecure_tls: true,
