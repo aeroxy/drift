@@ -26,8 +26,10 @@ export default function SignInGate({ children }: { children: ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
-      if (res.ok) setStatus("ready");
-      else setError(res.status === 401 ? "Wrong password" : await res.text());
+      if (res.ok) {
+        setPassword("");
+        setStatus("ready");
+      } else setError(res.status === 401 ? "Wrong password" : await res.text());
     } catch {
       setError("Network error");
     } finally {
@@ -71,7 +73,7 @@ export default function SignInGate({ children }: { children: ReactNode }) {
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={submitting || !password}
+            disabled={submitting}
             className="flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-emerald-500 hover:bg-emerald-400 text-zinc-900 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
