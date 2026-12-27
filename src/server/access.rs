@@ -78,19 +78,18 @@ pub async fn login(
     Json(params): Json<LoginParams>,
 ) -> Response {
     if let Some(ref password) = access.password {
+        let client = client_address(peer, &headers, state.config.trust_proxy);
         let attempt = state
             .password_guard
-            .attempt(client_address(peer, &headers), || {
-                secret_eq(&params.password, password)
-            });
+            .attempt(client, || secret_eq(&params.password, password));
         match attempt {
             Attempt::Accepted => {}
             Attempt::Wrong => return StatusCode::UNAUTHORIZED.into_response(),
-            Attempt::CoolingDown(left) => {
+            Attempt::CoolingDown(seconds) => {
                 return (
                     StatusCode::TOO_MANY_REQUESTS,
-                    [(RETRY_AFTER, left.as_secs().max(1).to_string())],
-                    cooldown_message(left),
+                    [(RETRY_AFTER, seconds.to_string())],
+                    cooldown_message(seconds),
                 )
                     .into_response();
             }

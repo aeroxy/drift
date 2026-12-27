@@ -6,6 +6,7 @@ drift uses clap subcommands. Run `drift` with no subcommand to start the server.
 
 ```bash
 drift [--port <PORT>] [--target <HOST>] [--password <PW>]
+      [--max-password-attempts <N>] [--password-cooldown <MINUTES>] [--trust-proxy]
       [--disable-ui] [--allow-insecure-tls] [--daemon]
 ```
 
@@ -18,6 +19,7 @@ Starts the web UI on the given port (default: random free port). If `--target` i
 | `--password <PW>` | Password that other drifts need to connect and that the web UI asks for. Also sent to `--target`. Without it, drift is open to everyone who can reach the port |
 | `--max-password-attempts <N>` | Wrong passwords a client may send before it has to wait (default: 3) |
 | `--password-cooldown <MINUTES>` | How long it then has to wait (default: 30). `0` turns the limit off |
+| `--trust-proxy` | Count wrong passwords by the client address that a reverse proxy on this machine puts last in `X-Forwarded-For`. Without it, all clients behind the proxy share one count |
 | `--disable-ui` | Expose only `/ws` — disable the REST API and embedded frontend. Use when serving behind a public reverse proxy. |
 | `--allow-insecure-tls` | Accept self-signed / invalid TLS certificates when connecting to a `wss://` target |
 | `--daemon` | Start the server in the background. Logs are appended to `./drift.log` in the current directory. Prints PID on exit. |
@@ -63,7 +65,13 @@ drift.example.com {
 }
 ```
 
-The proxy must forward the original `Host` header and append the client to `X-Forwarded-For`, so that wrong passwords count against the client who sent them. Caddy does both; nginx needs `proxy_set_header Host $http_host;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Without the second one, clients can choose the address they are counted under, also with `--disable-ui`. Without a password the web UI is not served under a domain name (see [Web Access](protocol.md#web-access)).
+The proxy must forward the original `Host` header. Caddy does; nginx needs `proxy_set_header Host $http_host;`. Without a password the web UI is not served under a domain name (see [Web Access](protocol.md#web-access)).
+
+### Wrong passwords behind a proxy
+
+To drift, every client behind a proxy has the proxy's address, so one client that keeps sending wrong passwords makes all of them wait. Add `--trust-proxy`, with or without `--disable-ui`, to count each client separately.
+
+Use it only if the proxy adds the client to `X-Forwarded-For`. Caddy does; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Don't use it for SSH or TCP tunnels: they add nothing, so clients could invent an address for every attempt.
 
 ## `send` — Send a file or folder
 

@@ -128,7 +128,7 @@ The session is a random token created at startup, sent as the cookie `drift_sess
 
 **Wrong passwords.** After 3 wrong passwords in a row, a client has to wait 30 minutes, and until then not even the right password is accepted. `/api/login` answers `429` with `Retry-After`; the drift-to-drift handshake answers with an `Error` message. Both share one count per client (`src/server/password_guard.rs`), kept in memory, so restarting drift clears it. A correct password resets the count, and so does a pause as long as the cooldown. Browsers that are already signed in are not affected. `--max-password-attempts` and `--password-cooldown` change the limits.
 
-A client is an IPv4 address or an IPv6 /64. For connections from the same machine, the last `X-Forwarded-For` entry is used if there is one, because a local reverse proxy adds it. Behind a proxy on another machine, all its clients share one count.
+A client is an IPv4 address or an IPv6 /64. All clients behind a reverse proxy or tunnel share its address and therefore one count. With `--trust-proxy`, connections from the same machine are counted by their last `X-Forwarded-For` entry instead (see [cli.md](cli.md#wrong-passwords-behind-a-proxy)).
 
 **Same origin only.** No CORS headers are sent, and requests are refused with `403` when:
 
