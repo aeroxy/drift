@@ -109,7 +109,7 @@ For legacy v2 peers that do not echo `request_id`, responses fall back to FIFO d
 
 | Endpoint            | Method | Body                              | Notes |
 |---------------------|--------|-----------------------------------|-------|
-| `/api/login`        | POST   | `{ password }`                    | `204` and the session cookie, or `401`. The only endpoint that needs no session |
+| `/api/login`        | POST   | `{ password }`                    | `204` and the session cookie, `401`, or `429` during a cooldown. The only endpoint that needs no session |
 | `/api/browse`       | GET    | `?path=`                          | Local file listing |
 | `/api/info`         | GET    | —                                 | `{ hostname, root_dir, has_remote, fingerprint, can_reconnect, last_target }` |
 | `/api/connect`      | POST   | `{ target, password? }`           | Establish a new server-to-server connection |
@@ -125,6 +125,10 @@ For legacy v2 peers that do not echo `request_id`, responses fall back to FIFO d
 **Sign-in.** With `--password`, every `/api` endpoint except `/api/login` answers `401` until the browser has signed in, and `/ws` drops plaintext clients that have no session. The page's static files are always served, because they contain the sign-in form and no data. Without `--password` no sign-in exists and everyone who can reach the port can use the page.
 
 The session is a random token created at startup, sent as the cookie `drift_session_<port>` (`HttpOnly`, `SameSite=Strict`, and `Secure` when signing in over HTTPS). Restarting drift invalidates it. The port is in the name because browsers share cookies between all ports of a host. With `--disable-ui` there is no `/api/login`, so together with `--password` only drift peers can use `/ws`.
+
+**Wrong passwords.** After 3 wrong passwords in a row, a client has to wait 30 minutes, and until then not even the right password is accepted. `/api/login` answers `429` with `Retry-After`; the drift-to-drift handshake answers with an `Error` message. Both share one count per client (`src/server/password_guard.rs`), kept in memory, so restarting drift clears it. A correct password resets the count, and so does a pause as long as the cooldown. Browsers that are already signed in are not affected. `--max-password-attempts` and `--password-cooldown` change the limits.
+
+A client is an IPv4 address or an IPv6 /64. For connections from the same machine, the last `X-Forwarded-For` entry is used if there is one, because a local reverse proxy adds it. Behind a proxy on another machine, all its clients share one count.
 
 **Same origin only.** No CORS headers are sent, and requests are refused with `403` when:
 

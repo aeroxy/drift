@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 use config::AppConfig;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
@@ -30,6 +31,14 @@ struct Cli {
     /// Password for connecting to this drift and for its web UI
     #[arg(long)]
     password: Option<String>,
+
+    /// Wrong passwords a client may send before it has to wait
+    #[arg(long, value_name = "N", default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..))]
+    max_password_attempts: u32,
+
+    /// Minutes a client has to wait after too many wrong passwords (0 turns this off)
+    #[arg(long, value_name = "MINUTES", default_value_t = 30)]
+    password_cooldown: u32,
 
     /// Send a file or folder directly without starting a web panel
     #[arg(long)]
@@ -162,6 +171,8 @@ async fn main() -> anyhow::Result<()> {
                 cli.port,
                 cli.target,
                 cli.password,
+                cli.max_password_attempts,
+                Duration::from_secs(u64::from(cli.password_cooldown) * 60),
                 cli.allow_insecure_tls,
                 cli.disable_ui,
             )
@@ -211,12 +222,16 @@ async fn run_server(
     port: Option<u16>,
     target: Option<String>,
     password: Option<String>,
+    max_password_attempts: u32,
+    password_cooldown: Duration,
     allow_insecure_tls: bool,
     disable_ui: bool,
 ) -> anyhow::Result<()> {
     let config = AppConfig {
         target: target.clone(),
         password: password.clone(),
+        max_password_attempts,
+        password_cooldown,
         root_dir: std::env::current_dir()?,
         hostname: hostname::get()
             .map(|h| h.to_string_lossy().to_string())

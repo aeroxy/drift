@@ -30,6 +30,8 @@ Server                          Client
 - **Proof**: `HMAC-SHA256(password, nonce || shared_secret)` (base64-encoded)
 - **Verification**: Server recomputes the HMAC and compares (constant-time via `hmac` crate)
 
+A wrong proof counts towards the [cooldown](protocol.md#web-access) for the client's address.
+
 If the client has no password but the server requires one, the client exits with an error. If the client has a password but the server doesn't challenge, a warning is logged.
 
 ## Key Derivation (HKDF-SHA256)

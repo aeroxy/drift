@@ -12,6 +12,8 @@ interface DriftProcessOptions {
   target?: string;
   password?: string;
   disableUi?: boolean;
+  /** Further command line flags, passed as they are. */
+  args?: string[];
 }
 
 export class DriftProcess {
@@ -20,6 +22,7 @@ export class DriftProcess {
   readonly target?: string;
   readonly password?: string;
   readonly disableUi: boolean;
+  private readonly extraArgs: string[];
   private proc: ChildProcess | null = null;
 
   constructor(opts: DriftProcessOptions) {
@@ -28,6 +31,7 @@ export class DriftProcess {
     this.target = opts.target;
     this.password = opts.password;
     this.disableUi = opts.disableUi ?? false;
+    this.extraArgs = opts.args ?? [];
   }
 
   /** Actual port (available after start() resolves). */
@@ -50,7 +54,7 @@ export class DriftProcess {
         return;
       }
 
-      const args: string[] = [];
+      const args: string[] = [...this.extraArgs];
       if (this._port !== 0) {
         args.push('--port', String(this._port));
       }

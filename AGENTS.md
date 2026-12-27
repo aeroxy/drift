@@ -16,6 +16,7 @@ drift is a single Rust binary that enables bidirectional, encrypted file/folder 
 
 - `src/server/` — axum router, WS handler, REST API, transfer orchestration
   - `access.rs` — Web access control: `/api/login`, the session check for `/api` and browser clients on `/ws`, and the same-origin check. Register new `/api` routes on the `api` router in `mod.rs` so that they require sign-in
+  - `password_guard.rs` — Cooldown after wrong passwords, per client address, shared by `/api/login` and the peer handshake
   - `ws_handler.rs` — WebSocket connection handler (browser + server-to-server)
   - `browser_transfer.rs` — Transfer orchestration for browser-initiated transfers; `send_entries()` is shared by push and pull
   - `transfer_receiver.rs` — Incoming file writer + tar.gz decompression; `start_transfer_with_notify()` for pull completion signaling

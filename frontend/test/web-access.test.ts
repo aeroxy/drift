@@ -1,4 +1,4 @@
-import { describe, it, beforeAll, afterAll, expect } from 'vitest';
+import { describe, it, beforeAll, afterAll, afterEach, expect } from 'vitest';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as path from 'path';
@@ -167,11 +167,12 @@ describe('web access with --password', () => {
   });
 
   it('rejects a wrong password and sets no cookie', async () => {
-    for (const password of ['wrong', '', `${PASSWORD} `]) {
+    for (const password of ['wrong', `${PASSWORD} `]) {
       const res = await request(drift, '/api/login', { method: 'POST', body: { password } });
       expect(res.status).toBe(401);
       expect(res.headers['set-cookie']).toBeUndefined();
     }
+    await drift.login(); // clears the wrong attempts for the tests below
   });
 
   it('serves the sign-in page without a session', async () => {
@@ -270,7 +271,7 @@ describe('web access with --password', () => {
     expect(res.status).toBe(200);
   });
 
-  it('keeps ls, pull and send working with the password', () => {
+  it('keeps ls, pull and send working with the password', async () => {
     const target = ['--target', `127.0.0.1:${drift.port}`, '--password', PASSWORD];
     expect(runDriftCli(['ls', ...target])).toContain('protected.txt');
 
@@ -282,7 +283,9 @@ describe('web access with --password', () => {
     const file = path.join(tmpDir, 'sent.txt');
     fs.writeFileSync(file, 'sent content');
     runDriftCli(['send', ...target, file]);
-    expect(fs.readFileSync(path.join(drift.cwd, 'sent.txt'), 'utf-8')).toBe('sent content');
+    // send exits once the data is out, which can be before the receiver has written it
+    const received = path.join(drift.cwd, 'sent.txt');
+    await expect.poll(() => fs.existsSync(received) && fs.readFileSync(received, 'utf-8')).toBe('sent content');
   }, 60_000);
 });
 
@@ -300,6 +303,94 @@ describe('web access with --password and --disable-ui', () => {
     expect((await request(drift, '/api/login', { method: 'POST', body: { password: PASSWORD } })).status).toBe(404);
     expect(await plaintextReplies(drift)).toEqual([]);
     expect(runDriftCli(['ls', '--target', `127.0.0.1:${drift.port}`, '--password', PASSWORD])).toContain('headless.txt');
+  }, 30_000);
+});
+
+describe('cooldown after wrong passwords', () => {
+  let drift: DriftProcess;
+
+  afterEach(() => drift?.stop(), 15_000);
+
+  async function start(...args: string[]): Promise<void> {
+    drift = new DriftProcess({ cwd: servedDir('guarded'), password: PASSWORD, args });
+    await drift.start();
+  }
+
+  function signIn(password: string, forwardedFor?: string): Promise<RawResponse> {
+    return request(drift, '/api/login', {
+      method: 'POST',
+      headers: forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {},
+      body: { password },
+    });
+  }
+
+  function ls(password?: string): string {
+    const auth = password === undefined ? [] : ['--password', password];
+    return runDriftCli(['ls', '--target', `127.0.0.1:${drift.port}`, ...auth]);
+  }
+
+  it('refuses the right password for 30 minutes after 3 wrong sign-ins', async () => {
+    await start();
+    const cookie = await drift.login();
+    for (let i = 0; i < 3; i++) expect((await signIn('wrong')).status).toBe(401);
+
+    const refused = await signIn(PASSWORD);
+    expect(refused.status).toBe(429);
+    expect(refused.headers['set-cookie']).toBeUndefined();
+    expect(refused.body).toContain('30 minutes');
+    const wait = Number(refused.headers['retry-after']);
+    expect(wait).toBeGreaterThan(29 * 60);
+    expect(wait).toBeLessThanOrEqual(30 * 60);
+
+    // Drift peers share the count, browsers that are signed in keep working
+    expect(() => ls(PASSWORD)).toThrow(/too many wrong passwords/i);
+    expect((await request(drift, '/api/browse', { headers: { Cookie: cookie } })).status).toBe(200);
+  }, 30_000);
+
+  it('counts wrong passwords from drift peers', async () => {
+    await start();
+    for (let i = 0; i < 3; i++) expect(() => ls('wrong')).toThrow(/authentication failed/i);
+    expect(() => ls(PASSWORD)).toThrow(/too many wrong passwords/i);
+    expect((await signIn(PASSWORD)).status).toBe(429);
+  }, 30_000);
+
+  it('does not let parallel attempts past the limit', async () => {
+    await start();
+    const statuses = await Promise.all(Array.from({ length: 30 }, () => signIn('wrong').then((r) => r.status)));
+    expect(statuses.filter((s) => s === 401)).toHaveLength(3);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(27);
+  }, 30_000);
+
+  it('starts over after a correct password, and ignores peers that send none', async () => {
+    await start();
+    for (let round = 0; round < 2; round++) {
+      await signIn('wrong');
+      expect(() => ls('wrong')).toThrow();
+      expect(() => ls()).toThrow(/requires a password/i);
+      expect(ls(PASSWORD)).toContain('guarded.txt');
+    }
+  }, 30_000);
+
+  it('counts each client behind a local reverse proxy separately', async () => {
+    await start();
+    for (let i = 0; i < 3; i++) await signIn('wrong', `198.51.100.${i}, 203.0.113.1`);
+    expect((await signIn(PASSWORD, '203.0.113.1')).status).toBe(429);
+    expect((await signIn(PASSWORD, '203.0.113.2')).status).toBe(204);
+    expect((await signIn(PASSWORD)).status).toBe(204);
+  }, 30_000);
+
+  it('can be adjusted with flags', async () => {
+    await start('--max-password-attempts', '1', '--password-cooldown', '5');
+    expect((await signIn('wrong')).status).toBe(401);
+    const refused = await signIn(PASSWORD);
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers['retry-after'])).toBeLessThanOrEqual(5 * 60);
+  }, 30_000);
+
+  it('can be turned off with --password-cooldown 0', async () => {
+    await start('--password-cooldown', '0');
+    for (let i = 0; i < 6; i++) expect((await signIn('wrong')).status).toBe(401);
+    expect((await signIn(PASSWORD)).status).toBe(204);
   }, 30_000);
 });
 
