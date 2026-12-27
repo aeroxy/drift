@@ -131,20 +131,24 @@ mod tests {
 
     #[test]
     fn remembers_a_limited_number_of_clients() {
-        let guard = PasswordGuard::new(1, Duration::from_secs(60));
+        let guard = PasswordGuard::new(3, Duration::from_secs(60));
         let client = |i: usize| IpAddr::from((i as u32).to_be_bytes());
-        for i in 0..=MAX_CLIENTS {
-            assert_eq!(guard.attempt(client(i), || false), Attempt::Wrong);
-        }
-        assert_eq!(guard.failures.lock().unwrap().len(), MAX_CLIENTS);
+        let fail = |i| assert_eq!(guard.attempt(client(i), || false), Attempt::Wrong);
+        let remembers = |i| guard.failures.lock().unwrap().contains_key(&client(i));
 
-        // The oldest one made room for the newest
-        assert!(matches!(guard.attempt(client(1), || true), Attempt::CoolingDown(_)));
-        assert!(matches!(
-            guard.attempt(client(MAX_CLIENTS), || true),
-            Attempt::CoolingDown(_)
-        ));
-        assert_eq!(guard.attempt(client(0), || true), Attempt::Accepted);
+        fail(0);
+        std::thread::sleep(Duration::from_millis(5)); // makes it the oldest on any clock
+        (1..MAX_CLIENTS).for_each(fail);
+
+        // Full, but a client that is already in there needs no room
+        fail(1);
+        assert!(remembers(0));
+
+        // A new one takes the place of the oldest
+        fail(MAX_CLIENTS);
+        assert!(!remembers(0));
+        assert!(remembers(1) && remembers(MAX_CLIENTS));
+        assert_eq!(guard.failures.lock().unwrap().len(), MAX_CLIENTS);
     }
 
     #[test]
