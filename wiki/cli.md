@@ -69,7 +69,7 @@ The proxy must forward the original `Host` header. Caddy does; nginx needs `prox
 
 ### Wrong passwords behind a proxy
 
-To drift, every client behind a proxy has the proxy's address, so one client that keeps sending wrong passwords makes all of them wait. Add `--trust-proxy`, with or without `--disable-ui`, to count each client separately.
+To drift, every client behind a proxy has the proxy's address, so one client that keeps sending wrong passwords makes all of them wait. If the proxy runs on the same machine as drift, add `--trust-proxy`, with or without `--disable-ui`, to count each client separately. It has no effect for a proxy on another machine or in another container.
 
 Use it only if the proxy adds the client to `X-Forwarded-For`. Caddy does; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Don't use it for SSH or TCP tunnels: they add nothing, so clients could invent an address for every attempt.
 

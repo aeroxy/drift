@@ -81,6 +81,24 @@ function plaintextReplies(drift: DriftProcess, headers: Record<string, string> =
   });
 }
 
+/** Joins as a drift peer with a proof that cannot be right and returns the server's error. */
+function peerRefusal(drift: DriftProcess, headers: Record<string, string>): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(drift.wsUrl, { headers });
+    const bytes = Buffer.alloc(32, 9).toString('base64');
+    ws.on('message', (data) => {
+      const msg = JSON.parse(data.toString());
+      if (msg.type === 'KeyExchange') ws.send(JSON.stringify({ type: 'KeyExchange', public_key: bytes, protocol_version: 3 }));
+      if (msg.type === 'AuthChallenge') ws.send(JSON.stringify({ type: 'AuthResponse', proof: bytes }));
+      if (msg.type === 'Error') {
+        ws.terminate();
+        resolve(msg.message);
+      }
+    });
+    ws.once('error', reject);
+  });
+}
+
 let tmpDir: string;
 
 function servedDir(name: string): string {
@@ -383,6 +401,9 @@ describe('cooldown after wrong passwords', () => {
     expect((await signIn(PASSWORD, '203.0.113.1')).status).toBe(429);
     expect((await signIn(PASSWORD, '203.0.113.2')).status).toBe(204);
     expect((await signIn(PASSWORD)).status).toBe(204);
+
+    expect(await peerRefusal(drift, { 'X-Forwarded-For': '203.0.113.1' })).toMatch(/too many wrong passwords/i);
+    expect(await peerRefusal(drift, { 'X-Forwarded-For': '203.0.113.2' })).toBe('authentication failed');
   }, 30_000);
 
   it('can be adjusted with flags', async () => {
