@@ -1,20 +1,20 @@
 class Drift < Formula
   desc "Encrypted bidirectional file transfer over WebSocket with an embedded web UI"
   homepage "https://github.com/aeroxy/drift"
-  version "0.5.3"
+  version "0.6.0"
   license "MIT"
 
   on_macos do
     on_arm do
       url "https://github.com/aeroxy/drift/releases/download/#{version}/drift_macos_arm64.zip"
-      sha256 "042a4e1c59f0b61f58791f78195b270f8ccff8cadcbe05746a1264f92af0d799"
+      sha256 "7e5877ba0c844a2a819d97ef5596e6b81c77592d3bb3d461a537f1d6669ef261"
     end
   end
 
   on_linux do
     on_intel do
       url "https://github.com/aeroxy/drift/releases/download/#{version}/drift_linux_x86_64.zip"
-      sha256 "62e301a6def2bf4cc01bc3be71c6ec061576e49455bff3be8cb825175642bc62"
+      sha256 "d8b2d8352ada26cefa0e05757008ee021c3cc45684391d104be5eae07c4e4673"
     end
   end
 
