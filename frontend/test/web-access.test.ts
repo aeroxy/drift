@@ -201,7 +201,11 @@ describe('web access with --password', () => {
   }, 30_000);
 
   it('issues an HttpOnly, same-site cookie named after the port', async () => {
-    const res = await request(drift, '/api/login', { method: 'POST', body: { password: PASSWORD } });
+    const res = await request(drift, '/api/login', {
+      method: 'POST',
+      headers: { Origin: drift.baseUrl },
+      body: { password: PASSWORD },
+    });
     const cookie = res.headers['set-cookie']?.[0] ?? '';
     expect(cookie).toMatch(new RegExp(`^drift_session_${drift.port}=[0-9a-f]{64};`));
     expect(cookie).toContain('HttpOnly');
@@ -244,6 +248,18 @@ describe('web access with --password', () => {
       expect(res.status).toBe(401);
     } finally {
       await second.stop();
+    }
+  }, 30_000);
+
+  it('treats an empty password as a password', async () => {
+    const empty = new DriftProcess({ cwd: servedDir('empty'), password: '' });
+    await empty.start();
+    try {
+      expect((await request(empty, '/api/browse')).status).toBe(401);
+      const res = await request(empty, '/api/browse', { headers: { Cookie: await empty.login() } });
+      expect(res.status).toBe(200);
+    } finally {
+      await empty.stop();
     }
   }, 30_000);
 

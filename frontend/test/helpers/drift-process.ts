@@ -57,7 +57,7 @@ export class DriftProcess {
       if (this.target) {
         args.push('--target', this.target);
       }
-      if (this.password) {
+      if (this.password !== undefined) {
         args.push('--password', this.password);
       }
       if (this.disableUi) {
