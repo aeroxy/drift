@@ -44,7 +44,7 @@ impl PasswordGuard {
 
         if let Some(f) = failures.get(&client).filter(|f| f.count >= self.max_attempts) {
             let left = self.cooldown - now.duration_since(f.last);
-            return Attempt::CoolingDown(left.as_secs_f64().ceil() as u64);
+            return Attempt::CoolingDown(left.as_secs() + u64::from(left.subsec_nanos() > 0));
         }
         if is_correct() {
             failures.remove(&client);
@@ -54,11 +54,7 @@ impl PasswordGuard {
         let f = failures.entry(client).or_insert(Failures { count: 0, last: now });
         f.count += 1;
         f.last = now;
-        tracing::warn!(
-            "Wrong password from {client} ({} of {})",
-            f.count,
-            self.max_attempts
-        );
+        tracing::warn!("Wrong password from {client}");
         Attempt::Wrong
     }
 }
@@ -82,7 +78,11 @@ pub fn client_address(peer: SocketAddr, headers: &HeaderMap, trust_proxy: bool) 
         .iter()
         .next_back()
         .filter(|_| trust_proxy && peer.is_loopback())
-        .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
+        .and_then(|value| {
+            // Look at the last entry only: the ones before it can hold any bytes
+            let last = value.as_bytes().rsplit(|&b| b == b',').next()?;
+            std::str::from_utf8(last).ok()?.trim().parse().ok()
+        });
 
     match forwarded.unwrap_or(peer).to_canonical() {
         // One IPv6 client usually owns a whole /64
@@ -94,21 +94,22 @@ pub fn client_address(peer: SocketAddr, headers: &HeaderMap, trust_proxy: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderValue;
 
     const CLIENT: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 0, 9));
 
     #[test]
     fn cooldown_ends() {
-        let guard = PasswordGuard::new(2, Duration::from_secs(1));
+        let guard = PasswordGuard::new(2, Duration::from_millis(1200));
         let refused = || guard.attempt(CLIENT, || panic!("checked during cooldown"));
         assert_eq!(guard.attempt(CLIENT, || false), Attempt::Wrong);
         assert_eq!(guard.attempt(CLIENT, || false), Attempt::Wrong);
-        assert_eq!(refused(), Attempt::CoolingDown(1));
+        assert_eq!(refused(), Attempt::CoolingDown(2));
 
         // Trying again in the meantime does not extend it
-        std::thread::sleep(Duration::from_millis(500));
-        assert_eq!(refused(), Attempt::CoolingDown(1));
         std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(refused(), Attempt::CoolingDown(1));
+        std::thread::sleep(Duration::from_millis(700));
 
         // The count starts over too, so one more mistake does not lock again
         assert_eq!(guard.attempt(CLIENT, || false), Attempt::Wrong);
@@ -124,22 +125,23 @@ mod tests {
 
     #[test]
     fn client_addresses() {
-        let address_with = |trust_proxy: bool, peer: &str, forwarded: &[&str]| {
+        let address_with = |trust_proxy: bool, peer: &str, forwarded: &[&[u8]]| {
             let mut headers = HeaderMap::new();
             for value in forwarded {
-                headers.append("x-forwarded-for", value.parse().unwrap());
+                headers.append("x-forwarded-for", HeaderValue::from_bytes(value).unwrap());
             }
             client_address(peer.parse().unwrap(), &headers, trust_proxy).to_string()
         };
-        assert_eq!(address_with(false, "127.0.0.1:5000", &["1.1.1.1"]), "127.0.0.1");
+        assert_eq!(address_with(false, "127.0.0.1:5000", &[b"1.1.1.1"]), "127.0.0.1");
 
-        let address = |peer: &str, forwarded: &[&str]| address_with(true, peer, forwarded);
+        let address = |peer: &str, forwarded: &[&[u8]]| address_with(true, peer, forwarded);
         assert_eq!(address("192.168.0.9:5000", &[]), "192.168.0.9");
-        assert_eq!(address("192.168.0.9:5000", &["1.1.1.1"]), "192.168.0.9");
+        assert_eq!(address("192.168.0.9:5000", &[b"1.1.1.1"]), "192.168.0.9");
         assert_eq!(address("127.0.0.1:5000", &[]), "127.0.0.1");
-        assert_eq!(address("127.0.0.1:5000", &["garbage"]), "127.0.0.1");
-        assert_eq!(address("127.0.0.1:5000", &["1.1.1.1, 2.2.2.2"]), "2.2.2.2");
-        assert_eq!(address("127.0.0.1:5000", &["1.1.1.1", "2.2.2.2"]), "2.2.2.2");
+        assert_eq!(address("127.0.0.1:5000", &[b"garbage"]), "127.0.0.1");
+        assert_eq!(address("127.0.0.1:5000", &[b"1.1.1.1, 2.2.2.2"]), "2.2.2.2");
+        assert_eq!(address("127.0.0.1:5000", &[b"1.1.1.1", b"2.2.2.2"]), "2.2.2.2");
+        assert_eq!(address("127.0.0.1:5000", &[b"\x80, 2.2.2.2"]), "2.2.2.2");
         assert_eq!(address("[::ffff:192.168.0.9]:5000", &[]), "192.168.0.9");
         assert_eq!(address("[2001:db8:1:2:3:4:5:6]:5000", &[]), "2001:db8:1:2::");
     }
