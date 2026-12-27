@@ -9,9 +9,11 @@ export default function SignInGate({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Only the first answer counts, so a late one cannot undo a sign-in
+    const settle = (next: "signed-out" | "ready") => setStatus((s) => (s === "checking" ? next : s));
     fetch("/api/info")
-      .then((res) => setStatus(res.status === 401 ? "signed-out" : "ready"))
-      .catch(() => setStatus("ready"));
+      .then((res) => settle(res.status === 401 ? "signed-out" : "ready"))
+      .catch(() => settle("ready"));
   }, []);
 
   if (status === "checking") return null;

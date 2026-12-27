@@ -133,7 +133,7 @@ A client is an IPv4 address or an IPv6 /64. All clients behind a reverse proxy o
 **Same origin only.** No CORS headers are sent, and requests are refused with `403` when:
 
 - `Origin` is present and does not equal `Host`. A reverse proxy must therefore forward the original `Host` header, including a non-default port.
-- `Sec-Fetch-Site` on an `/api` request is `cross-site` or `same-site`, meaning a page other than drift's own started it. This covers embedded URLs, which carry no `Origin`.
+- `Sec-Fetch-Site` on an `/api` or `/ws` request is `cross-site` or `same-site`, meaning a page other than drift's own started it. This covers embedded URLs, which carry no `Origin`, and pages that differ only in scheme.
 - no `--password` is set and `Host` is not an IP address, `localhost`, a name without dots, a `.local` or `.localhost` name, or the machine's own hostname. To open the page under a domain name, set `--password`.
 
 `/ws` upgrades without an `Origin` header skip these checks. Browsers always send one, so these are drift peers, which may connect through a reverse proxy under any name and authenticate in the handshake.

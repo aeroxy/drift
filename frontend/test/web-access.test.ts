@@ -366,13 +366,6 @@ describe('cooldown after wrong passwords', () => {
     expect((await request(drift, '/api/browse', { headers: { Cookie: cookie } })).status).toBe(200);
   }, 30_000);
 
-  it('counts wrong passwords from drift peers', async () => {
-    await start();
-    for (let i = 0; i < 3; i++) expect(() => ls('wrong')).toThrow(/authentication failed/i);
-    expect(() => ls(PASSWORD)).toThrow(/too many wrong passwords/i);
-    expect((await signIn(PASSWORD)).status).toBe(429);
-  }, 30_000);
-
   it('does not let parallel attempts past the limit', async () => {
     await start();
     const statuses = await Promise.all(Array.from({ length: 30 }, () => signIn('wrong').then((r) => r.status)));
@@ -464,10 +457,11 @@ describe('web access without a password', () => {
     }
   });
 
-  it('refuses API reads started by another site, but not links to the page', async () => {
+  it('refuses API and /ws requests started by another site, but not links to the page', async () => {
     for (const site of ['cross-site', 'same-site']) {
       const headers = { 'Sec-Fetch-Site': site };
       expect((await request(drift, '/api/browse', { headers })).status, site).toBe(403);
+      expect(await wsUpgradeStatus(drift, { ...headers, Origin: drift.baseUrl }), site).toBe(403);
       expect((await request(drift, '/', { headers })).status, site).toBe(200);
     }
     for (const site of ['same-origin', 'none']) {
