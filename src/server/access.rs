@@ -68,6 +68,7 @@ pub struct LoginParams {
 
 pub async fn login(
     Extension(access): Extension<Arc<WebAccess>>,
+    headers: HeaderMap,
     Json(params): Json<LoginParams>,
 ) -> Response {
     let correct = access
@@ -78,9 +79,15 @@ pub async fn login(
         tracing::warn!("Web sign-in failed: wrong password");
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    // drift itself only speaks HTTP, so an HTTPS page means a TLS reverse proxy.
+    let https = headers
+        .get(ORIGIN)
+        .is_some_and(|origin| origin.as_bytes().starts_with(b"https://"));
     let cookie = format!(
-        "{}={}; Path=/; HttpOnly; SameSite=Strict",
-        access.cookie_name, access.token
+        "{}={}; Path=/; HttpOnly; SameSite=Strict{}",
+        access.cookie_name,
+        access.token,
+        if https { "; Secure" } else { "" }
     );
     (StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response()
 }
@@ -126,6 +133,14 @@ pub async fn same_origin_only(
             )
                 .into_response();
         }
+    }
+
+    // Embedding an API URL, as in <img src>, sends no Origin. Links to the page are fine.
+    let other_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|site| site == "cross-site" || site == "same-site");
+    if other_site && req.uri().path().starts_with("/api/") {
+        return (StatusCode::FORBIDDEN, "Cross-origin request refused.").into_response();
     }
 
     // A site can point its own domain at a private address, which makes it same-origin

@@ -206,6 +206,31 @@ describe('web access with --password', () => {
     expect(cookie).toMatch(new RegExp(`^drift_session_${drift.port}=[0-9a-f]{64};`));
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Strict');
+    expect(cookie).not.toContain('Secure');
+  });
+
+  it('marks the cookie Secure when signing in over HTTPS', async () => {
+    const res = await request(drift, '/api/login', {
+      method: 'POST',
+      headers: { Host: 'files.example.com', Origin: 'https://files.example.com' },
+      body: { password: PASSWORD },
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers['set-cookie']?.[0]).toMatch(/; Secure$/);
+  });
+
+  it('finds its session among other cookies', async () => {
+    const res = await request(drift, '/api/browse', {
+      headers: { Cookie: `a=1; ${await drift.login()}; b=2` },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses other origins even with a session', async () => {
+    const headers = { Cookie: await drift.login(), Origin: `http://127.0.0.1:${other.port}` };
+    expect((await request(drift, '/api/disconnect', { method: 'POST', headers })).status).toBe(403);
+    expect((await request(drift, '/api/login', { method: 'POST', headers, body: { password: PASSWORD } })).status).toBe(403);
+    expect(await wsUpgradeStatus(drift, headers)).toBe(403);
   });
 
   it('does not accept a session from another drift', async () => {
@@ -300,6 +325,17 @@ describe('web access without a password', () => {
       const res = await request(drift, '/api/disconnect', { method: 'POST', headers: { Origin: origin } });
       expect(res.status, origin).toBe(403);
       expect(await wsUpgradeStatus(drift, { Origin: origin }), origin).toBe(403);
+    }
+  });
+
+  it('refuses API reads started by another site, but not links to the page', async () => {
+    for (const site of ['cross-site', 'same-site']) {
+      const headers = { 'Sec-Fetch-Site': site };
+      expect((await request(drift, '/api/browse', { headers })).status, site).toBe(403);
+      expect((await request(drift, '/', { headers })).status, site).toBe(200);
+    }
+    for (const site of ['same-origin', 'none']) {
+      expect((await request(drift, '/api/browse', { headers: { 'Sec-Fetch-Site': site } })).status, site).toBe(200);
     }
   });
 

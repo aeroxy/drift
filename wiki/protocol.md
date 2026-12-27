@@ -124,11 +124,12 @@ For legacy v2 peers that do not echo `request_id`, responses fall back to FIFO d
 
 **Sign-in.** With `--password`, every `/api` endpoint except `/api/login` answers `401` until the browser has signed in, and `/ws` drops plaintext clients that have no session. The page's static files are always served, because they contain the sign-in form and no data. Without `--password` no sign-in exists and everyone who can reach the port can use the page.
 
-The session is a random token created at startup, sent as the cookie `drift_session_<port>` (`HttpOnly`, `SameSite=Strict`). Restarting drift invalidates it. The port is in the name because browsers share cookies between all ports of a host. With `--disable-ui` there is no `/api/login`, so together with `--password` only drift peers can use `/ws`.
+The session is a random token created at startup, sent as the cookie `drift_session_<port>` (`HttpOnly`, `SameSite=Strict`, and `Secure` when signing in over HTTPS). Restarting drift invalidates it. The port is in the name because browsers share cookies between all ports of a host. With `--disable-ui` there is no `/api/login`, so together with `--password` only drift peers can use `/ws`.
 
 **Same origin only.** No CORS headers are sent, and requests are refused with `403` when:
 
 - `Origin` is present and does not equal `Host`. A reverse proxy must therefore forward the original `Host` header, including a non-default port.
+- `Sec-Fetch-Site` says that another site started an `/api` request, which covers embedded URLs that carry no `Origin`.
 - no `--password` is set and `Host` is not an IP address, `localhost`, a name without dots, a `.local` or `.localhost` name, or the machine's own hostname. To open the page under a domain name, set `--password`.
 
 `/ws` upgrades without an `Origin` header skip both checks. Browsers always send one, so these are drift peers, which may connect through a reverse proxy under any name and authenticate in the handshake.
