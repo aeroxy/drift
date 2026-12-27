@@ -15,7 +15,7 @@ Starts the web UI on the given port (default: random free port). If `--target` i
 |------|-------------|
 | `--port <PORT>` | Port to listen on (default: random) |
 | `--target <HOST>` | Remote to connect to, e.g. `192.168.0.2:8000` or `wss://example.com` |
-| `--password <PW>` | Optional password for authentication |
+| `--password <PW>` | Password that other drifts need to connect and that the web UI asks for. Also sent to `--target`. Without it, drift is open to everyone who can reach the port |
 | `--disable-ui` | Expose only `/ws` — disable the REST API and embedded frontend. Use when serving behind a public reverse proxy. |
 | `--allow-insecure-tls` | Accept self-signed / invalid TLS certificates when connecting to a `wss://` target |
 | `--daemon` | Start the server in the background. Logs are appended to `./drift.log` in the current directory. Prints PID on exit. |
@@ -52,6 +52,16 @@ aero.example.com {
     }
 }
 ```
+
+To serve the web UI through the proxy as well, leave out `--disable-ui`, set `--password`, and give drift its own host name, because the page expects to live at `/`:
+
+```caddy
+drift.example.com {
+    reverse_proxy localhost:8000
+}
+```
+
+The proxy must forward the original `Host` header. Caddy does; nginx needs `proxy_set_header Host $http_host;`. Without a password the web UI is not served under a domain name (see [Web Access](protocol.md#web-access)).
 
 ## `send` — Send a file or folder
 

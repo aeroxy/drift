@@ -13,7 +13,6 @@ tokio = { version = "1", features = ["full"] }
 
 # HTTP + WebSocket server
 axum = { version = "0.8", features = ["ws"] }
-tower-http = { version = "0.6", features = ["cors"] }
 
 # CLI
 clap = { version = "4", features = ["derive"] }
@@ -33,6 +32,7 @@ rand = "0.8"
 sha2 = "0.10"
 hkdf = "0.12"
 hmac = "0.12"
+subtle = "2"
 
 # WS client (for --target mode)
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }

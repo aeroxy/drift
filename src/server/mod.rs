@@ -1,3 +1,4 @@
+pub mod access;
 pub mod browser_transfer;
 pub mod file_api;
 pub mod transfer_handler;
@@ -7,11 +8,13 @@ pub mod ws_handler;
 use crate::config::AppConfig;
 use crate::frontend::static_handler;
 use crate::protocol::messages::{ControlMessage, MIN_REQUEST_ID_VERSION};
-use axum::{Router, routing::get};
+use axum::{
+    Extension, Router, middleware,
+    routing::{get, post},
+};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock, broadcast, mpsc, oneshot};
-use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
 pub struct AppState {
@@ -443,23 +446,37 @@ mod tests {
 }
 
 pub async fn run(state: Arc<AppState>, port: Option<u16>) -> anyhow::Result<()> {
-    let disable_ui = state.config.disable_ui;
-    let mut app = Router::new().route("/ws", get(ws_handler::ws_upgrade));
-    if !disable_ui {
-        app = app
-            .route("/api/browse", get(file_api::browse))
-            .route("/api/browse-remote", get(file_api::browse_remote))
-            .route("/api/info", get(file_api::info))
-            .route("/api/connect", axum::routing::post(file_api::connect))
-            .route("/api/reconnect", axum::routing::post(file_api::reconnect))
-            .route("/api/disconnect", axum::routing::post(file_api::disconnect))
-            .fallback(static_handler);
-    }
-    let app = app.layer(CorsLayer::permissive()).with_state(state);
-
     let addr = std::net::SocketAddr::from(([0, 0, 0, 0], port.unwrap_or(0)));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let actual_port = listener.local_addr()?.port();
+
+    let disable_ui = state.config.disable_ui;
+    let access = Arc::new(access::WebAccess::new(&state.config, actual_port));
+    let mut app = Router::new().route("/ws", get(ws_handler::ws_upgrade));
+    if !disable_ui {
+        let api = Router::new()
+            .route("/api/browse", get(file_api::browse))
+            .route("/api/browse-remote", get(file_api::browse_remote))
+            .route("/api/info", get(file_api::info))
+            .route("/api/connect", post(file_api::connect))
+            .route("/api/reconnect", post(file_api::reconnect))
+            .route("/api/disconnect", post(file_api::disconnect))
+            .route_layer(middleware::from_fn_with_state(
+                access.clone(),
+                access::require_sign_in,
+            ));
+        app = app
+            .merge(api)
+            .route("/api/login", post(access::login))
+            .fallback(static_handler);
+    }
+    let app = app
+        .layer(middleware::from_fn_with_state(
+            access.clone(),
+            access::same_origin_only,
+        ))
+        .layer(Extension(access))
+        .with_state(state);
 
     if disable_ui {
         tracing::info!("UI disabled — only /ws is exposed");

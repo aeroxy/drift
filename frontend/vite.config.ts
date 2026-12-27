@@ -6,7 +6,12 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      "/api": "http://localhost:8000",
+      // The string shorthand would rewrite Host, and drift refuses requests whose
+      // Origin and Host differ.
+      "/api": {
+        target: "http://localhost:8000",
+        changeOrigin: false,
+      },
       "/ws": {
         target: "ws://localhost:8000",
         ws: true,

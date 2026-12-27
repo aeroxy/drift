@@ -1,6 +1,6 @@
 # Encryption
 
-All server-to-server communication is end-to-end encrypted. Browser connections are plaintext (the browser is local to the server).
+All server-to-server communication is end-to-end encrypted. Browser connections are plaintext: they are meant for a browser on the same machine, or behind a TLS reverse proxy.
 
 ## Key Exchange (X25519 ECDH)
 

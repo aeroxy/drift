@@ -27,7 +27,7 @@ struct Cli {
     #[arg(long)]
     target: Option<String>,
 
-    /// Optional password for authentication
+    /// Password for connecting to this drift and for its web UI
     #[arg(long)]
     password: Option<String>,
 
