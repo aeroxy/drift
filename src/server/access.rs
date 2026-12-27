@@ -3,22 +3,26 @@
 
 use axum::{
     Extension, Json,
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{
         HeaderMap, StatusCode,
-        header::{COOKIE, HOST, ORIGIN, SET_COOKIE},
+        header::{COOKIE, HOST, ORIGIN, RETRY_AFTER, SET_COOKIE},
         uri::Authority,
     },
     middleware::Next,
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
 use crate::config::AppConfig;
 use crate::crypto::handshake::generate_nonce;
+use crate::server::{
+    AppState,
+    password_guard::{Attempt, client_address, cooldown_message},
+};
 
 pub struct WebAccess {
     password: Option<String>,
@@ -67,17 +71,30 @@ pub struct LoginParams {
 }
 
 pub async fn login(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Extension(access): Extension<Arc<WebAccess>>,
     headers: HeaderMap,
     Json(params): Json<LoginParams>,
 ) -> Response {
-    let correct = access
-        .password
-        .as_ref()
-        .is_none_or(|password| secret_eq(&params.password, password));
-    if !correct {
-        tracing::warn!("Web sign-in failed: wrong password");
-        return StatusCode::UNAUTHORIZED.into_response();
+    if let Some(ref password) = access.password {
+        let attempt = state
+            .password_guard
+            .attempt(client_address(peer, &headers), || {
+                secret_eq(&params.password, password)
+            });
+        match attempt {
+            Attempt::Accepted => {}
+            Attempt::Wrong => return StatusCode::UNAUTHORIZED.into_response(),
+            Attempt::CoolingDown(left) => {
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(RETRY_AFTER, left.as_secs().max(1).to_string())],
+                    cooldown_message(left),
+                )
+                    .into_response();
+            }
+        }
     }
     // drift itself only speaks HTTP, so an HTTPS page means a TLS reverse proxy.
     let https = headers

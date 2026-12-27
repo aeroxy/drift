@@ -1,7 +1,7 @@
 use axum::{
     Extension,
     extract::{
-        State,
+        ConnectInfo, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::HeaderMap,
@@ -9,6 +9,7 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tokio::sync::{Mutex, mpsc};
 use uuid::Uuid;
@@ -19,22 +20,32 @@ use crate::protocol::codec::{
 };
 use crate::protocol::messages::{CURRENT_PROTOCOL_VERSION, ControlMessage};
 use crate::server::{
-    AppState, RemoteConnection, ResponseChannel, access::WebAccess, browser_transfer,
+    AppState, RemoteConnection, ResponseChannel,
+    access::WebAccess,
+    browser_transfer,
+    password_guard::{Attempt, client_address, cooldown_message},
 };
 
 pub async fn ws_upgrade(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Extension(access): Extension<Arc<WebAccess>>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let signed_in = access.is_signed_in(&headers);
-    ws.on_upgrade(move |socket| handle_connection(socket, state, signed_in))
+    let client = client_address(peer, &headers);
+    ws.on_upgrade(move |socket| handle_connection(socket, state, client, signed_in))
 }
 
 /// `signed_in` covers browser clients only; drift peers prove the password in the
 /// handshake below.
-async fn handle_connection(socket: WebSocket, state: Arc<AppState>, signed_in: bool) {
+async fn handle_connection(
+    socket: WebSocket,
+    state: Arc<AppState>,
+    client: IpAddr,
+    signed_in: bool,
+) {
     let (mut sender, mut receiver) = socket.split();
 
     tracing::info!("New WebSocket connection");
@@ -153,13 +164,20 @@ async fn handle_connection(socket: WebSocket, state: Arc<AppState>, signed_in: b
                 }
             };
 
-            if !verify_auth_proof(password, &nonce, &shared_secret, &proof_bytes) {
-                tracing::error!("Authentication failed: invalid password");
+            let attempt = state.password_guard.attempt(client, || {
+                verify_auth_proof(password, &nonce, &shared_secret, &proof_bytes)
+            });
+            let refusal = match attempt {
+                Attempt::Accepted => None,
+                Attempt::Wrong => Some("authentication failed".to_string()),
+                Attempt::CoolingDown(left) => Some(cooldown_message(left)),
+            };
+            if let Some(message) = refusal {
                 let _ = sender
                     .send(Message::Text(
                         serde_json::to_string(&ControlMessage::Error {
                             request_id: None,
-                            message: "authentication failed".into(),
+                            message,
                         })
                         .unwrap()
                         .into(),

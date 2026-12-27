@@ -1,6 +1,7 @@
 pub mod access;
 pub mod browser_transfer;
 pub mod file_api;
+pub mod password_guard;
 pub mod transfer_handler;
 pub mod transfer_receiver;
 pub mod ws_handler;
@@ -19,6 +20,7 @@ use uuid::Uuid;
 
 pub struct AppState {
     pub config: AppConfig,
+    pub password_guard: password_guard::PasswordGuard,
     pub remote: RwLock<Option<RemoteConnection>>,
     pub transfer_receiver: transfer_receiver::TransferReceiver,
     /// Oneshot channels fired when a remote confirms TransferFinalized or sends TransferError.
@@ -170,8 +172,13 @@ impl AppState {
         let (browser_events, _) = broadcast::channel(16);
         let last_target = RwLock::new(config.target.clone());
         let last_password = RwLock::new(config.password.clone());
+        let password_guard = password_guard::PasswordGuard::new(
+            config.max_password_attempts,
+            config.password_cooldown,
+        );
         Self {
             config,
+            password_guard,
             remote: RwLock::new(None),
             transfer_receiver,
             pending_completions: Mutex::new(HashMap::new()),
@@ -235,6 +242,8 @@ mod tests {
         AppConfig {
             target: None,
             password: None,
+            max_password_attempts: 3,
+            password_cooldown: std::time::Duration::from_secs(1800),
             root_dir: PathBuf::from("."),
             hostname: "test-host".to_string(),
             allow_insecure_tls: true,
@@ -493,7 +502,11 @@ pub async fn run(state: Arc<AppState>, port: Option<u16>) -> anyhow::Result<()> 
         }
     }
 
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
 
     Ok(())
 }
