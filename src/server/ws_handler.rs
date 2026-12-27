@@ -1,8 +1,10 @@
 use axum::{
+    Extension,
     extract::{
         State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
+    http::HeaderMap,
     response::IntoResponse,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -16,16 +18,23 @@ use crate::protocol::codec::{
     encode_control_frame,
 };
 use crate::protocol::messages::{CURRENT_PROTOCOL_VERSION, ControlMessage};
-use crate::server::{AppState, RemoteConnection, ResponseChannel, browser_transfer};
+use crate::server::{
+    AppState, RemoteConnection, ResponseChannel, access::WebAccess, browser_transfer,
+};
 
 pub async fn ws_upgrade(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
+    Extension(access): Extension<Arc<WebAccess>>,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_connection(socket, state))
+    let signed_in = access.is_signed_in(&headers);
+    ws.on_upgrade(move |socket| handle_connection(socket, state, signed_in))
 }
 
-async fn handle_connection(socket: WebSocket, state: Arc<AppState>) {
+/// `signed_in` covers browser clients only; drift peers prove the password in the
+/// handshake below.
+async fn handle_connection(socket: WebSocket, state: Arc<AppState>, signed_in: bool) {
     let (mut sender, mut receiver) = socket.split();
 
     tracing::info!("New WebSocket connection");
@@ -518,6 +527,10 @@ async fn handle_connection(socket: WebSocket, state: Arc<AppState>) {
     }
 
     // ── Browser connection (plaintext) ─────────────────────────────────────────
+    if !signed_in {
+        tracing::warn!("Browser connection refused: not signed in");
+        return;
+    }
     tracing::info!("Browser connection detected, using plaintext");
 
     let (outgoing_tx, mut outgoing_rx) = tokio::sync::mpsc::unbounded_channel::<Message>();

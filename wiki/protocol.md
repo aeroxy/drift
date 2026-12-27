@@ -84,6 +84,7 @@ decode_data_frame(payload)                   -> (Uuid, u64, &[u8])
 ### Browser connection (plaintext)
 - Browser sends first message that is NOT a `KeyExchange` JSON
 - Server detects this and stays in plaintext mode
+- With `--password`, the upgrade request must carry the session cookie (see [Web Access](#web-access)); otherwise the server closes the socket here
 - Control messages are raw JSON text frames
 - No binary frames from browser to server
 
@@ -108,6 +109,7 @@ For legacy v2 peers that do not echo `request_id`, responses fall back to FIFO d
 
 | Endpoint            | Method | Body                              | Notes |
 |---------------------|--------|-----------------------------------|-------|
+| `/api/login`        | POST   | `{ password }`                    | `204` and the session cookie, or `401`. The only endpoint that needs no session |
 | `/api/browse`       | GET    | `?path=`                          | Local file listing |
 | `/api/info`         | GET    | —                                 | `{ hostname, root_dir, has_remote, fingerprint, can_reconnect, last_target }` |
 | `/api/connect`      | POST   | `{ target, password? }`           | Establish a new server-to-server connection |
@@ -116,6 +118,21 @@ For legacy v2 peers that do not echo `request_id`, responses fall back to FIFO d
 
 `can_reconnect` is `true` when there is no live connection but the server still remembers a target (CLI-initiated startup or a prior successful `/api/connect`). The FE renders a "Reconnect" button when this flag is set. `last_target` is the bare target string for display; the password is never returned.
 
+## Web Access
+
+`src/server/access.rs` decides which browser requests are answered.
+
+**Sign-in.** With `--password`, every `/api` endpoint except `/api/login` answers `401` until the browser has signed in, and `/ws` drops plaintext clients that have no session. The page's static files are always served, because they contain the sign-in form and no data. Without `--password` no sign-in exists and everyone who can reach the port can use the page.
+
+The session is a random token created at startup, sent as the cookie `drift_session_<port>` (`HttpOnly`, `SameSite=Strict`). Restarting drift invalidates it. The port is in the name because browsers share cookies between all ports of a host. With `--disable-ui` there is no `/api/login`, so together with `--password` only drift peers can use `/ws`.
+
+**Same origin only.** No CORS headers are sent, and requests are refused with `403` when:
+
+- `Origin` is present and does not equal `Host`. A reverse proxy must therefore forward the original `Host` header, including a non-default port.
+- no `--password` is set and `Host` is not an IP address, `localhost`, a name without dots, a `.local` or `.localhost` name, or the machine's own hostname. To open the page under a domain name, set `--password`.
+
+`/ws` upgrades without an `Origin` header skip both checks. Browsers always send one, so these are drift peers, which may connect through a reverse proxy under any name and authenticate in the handshake.
+
 ## Trust Model
 
 drift is designed for **trusted peers on a monitored network**. It assumes that if a peer can connect to your drift port and (optionally) provides the correct password, they are authorized to perform any operation the drift process UID can perform.
@@ -123,5 +140,6 @@ drift is designed for **trusted peers on a monitored network**. It assumes that 
 - **Wire security**: Encryption (X25519 + ChaCha20-Poly1305) protects the data in transit from observers on the network.
 - **Endpoint trust**: Encryption protects the *wire*, not the *endpoint*. The receiver trusts the sender's `destination_path` and `TransferEntry` attributes. 
 - **GOD MODE**: A peer can write to any path the drift process has permissions to reach (including absolute paths outside the served root). This is by design to allow maximum flexibility between trusted machines.
-- **Password-less mode**: If no `--password` is set, anyone who can reach the network port is considered a trusted peer with full write access.
+- **Password-less mode**: If no `--password` is set, anyone who can reach the network port is considered a trusted peer with full write access, and can use the web page.
+- **With `--password`**: Signing in to the web page grants the same trust as connecting as a peer.
 

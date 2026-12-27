@@ -15,6 +15,7 @@ drift is a single Rust binary that enables bidirectional, encrypted file/folder 
 ## Key Directories
 
 - `src/server/` — axum router, WS handler, REST API, transfer orchestration
+  - `access.rs` — Web access control: `/api/login`, the session check for `/api` and browser clients on `/ws`, and the same-origin check. Register new `/api` routes on the `api` router in `mod.rs` so that they require sign-in
   - `ws_handler.rs` — WebSocket connection handler (browser + server-to-server)
   - `browser_transfer.rs` — Transfer orchestration for browser-initiated transfers; `send_entries()` is shared by push and pull
   - `transfer_receiver.rs` — Incoming file writer + tar.gz decompression; `start_transfer_with_notify()` for pull completion signaling
@@ -100,7 +101,7 @@ The `wiki/` directory contains canonical documentation for each feature. **Alway
 |-----|--------|
 | [wiki/push-transfer.md](wiki/push-transfer.md) | Push flow: browser → local server → remote server |
 | [wiki/pull-transfer.md](wiki/pull-transfer.md) | Pull flow: browser requests files from remote |
-| [wiki/protocol.md](wiki/protocol.md) | `ControlMessage` enum, binary frame format, connection types |
+| [wiki/protocol.md](wiki/protocol.md) | `ControlMessage` enum, binary frame format, connection types, web access |
 | [wiki/encryption.md](wiki/encryption.md) | X25519 handshake, HKDF key derivation, ChaCha20-Poly1305 nonces |
 | [wiki/cli.md](wiki/cli.md) | CLI subcommands: serve, send, ls, pull |
 | [wiki/address-bar-browsing.md](wiki/address-bar-browsing.md) | Address bar autocomplete, /api/browse-remote endpoint |

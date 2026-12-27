@@ -85,6 +85,11 @@ export default function App() {
   const fetchRemoteStatus = useCallback(async () => {
     try {
       const r = await fetch("/api/info");
+      if (r.status === 401) {
+        // drift restarted and dropped the session: back to the sign-in form
+        window.location.reload();
+        return;
+      }
       const info: InfoResponse = await r.json();
       setHasRemote(info.has_remote);
       setFingerprint(info.fingerprint ?? null);

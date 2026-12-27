@@ -24,7 +24,7 @@
 
 - Single self-contained binary (React frontend embedded)
 - End-to-end encryption via X25519 key exchange + ChaCha20-Poly1305
-- Optional password authentication
+- Optional password for connecting drifts and for the web UI
 - Two-pane file browser UI (`hostname:/pwd` on each side) with multi-select (Cmd/Ctrl-click to toggle, Shift-click to range-select)
 - Address bar with autocomplete — type paths and get suggestions for local and remote directories
 - Large file support with chunked streaming and progress indication
@@ -123,11 +123,15 @@ This connects, transfers the file, prints progress, and exits. No web server is 
 
 ```bash
 # Machine A
-drift serve --port 8000 --password mysecret
+drift --port 8000 --password mysecret
 
 # Machine B
-drift serve --port 9000 --target 192.168.0.2:8000 --password mysecret
+drift --port 9000 --target 192.168.0.2:8000 --password mysecret
 ```
+
+With `--password`, other drifts need the password to connect, and the web UI asks for it before showing any files. Restarting drift signs browsers out.
+
+Without `--password`, drift is public: everyone who can reach the port can browse, connect and copy files, from the web UI or from another drift.
 
 ## Why WebSockets?
 
@@ -167,6 +171,7 @@ Request/response control messages such as browse and info use correlation IDs so
 - **Forward secrecy**: ephemeral X25519 keys per session
 - **Path traversal protection**: browse paths are canonicalized and validated against the root directory. Transfer destinations are NOT validated — the receiver trusts the peer (see the **Trust Model** in [wiki/protocol.md](wiki/protocol.md) for the rationale: drift is for trusted peers on a monitored network, encryption protects the wire not the endpoint)
 - **Authenticated encryption**: ChaCha20-Poly1305 with monotonic nonce counters
+- **Web UI**: `--password` covers the page's API and WebSocket. Other websites cannot call them, with or without a password. The page itself is served over plain HTTP, so put a TLS reverse proxy in front when you sign in over a network you don't trust (see [wiki/cli.md](wiki/cli.md))
 
 ## CLI Reference
 
@@ -245,6 +250,7 @@ drift/
 │   ├── main.rs              # CLI entry point
 │   ├── server/
 │   │   ├── mod.rs           # AppState, axum router
+│   │   ├── access.rs        # Web UI sign-in and same-origin checks
 │   │   ├── ws_handler.rs    # WebSocket connection handler
 │   │   ├── file_api.rs      # REST API (browse, info)
 │   │   ├── browser_transfer.rs  # Transfer orchestration (browser-initiated)

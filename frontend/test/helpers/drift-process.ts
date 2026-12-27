@@ -104,6 +104,18 @@ export class DriftProcess {
     });
   }
 
+  /** Sign in to the web API and return the Cookie header value for later requests. */
+  async login(): Promise<string> {
+    const res = await fetch(`${this.baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: this.password }),
+    });
+    const cookie = res.headers.get('set-cookie');
+    if (!res.ok || !cookie) throw new Error(`login failed with status ${res.status}`);
+    return cookie.split(';')[0];
+  }
+
   stop(): Promise<void> {
     return new Promise((resolve) => {
       if (!this.proc || this.proc.exitCode !== null) {
