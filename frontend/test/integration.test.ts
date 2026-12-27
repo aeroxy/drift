@@ -599,6 +599,31 @@ describe('password authentication', () => {
       }
     })()).rejects.toThrow();
   }, 30_000);
+
+  // More cases for the next two are in web-access.test.ts
+  it('asks for the password in the web API too', async () => {
+    hostProc = new DriftProcess({ cwd: hostDir, password: 'web-secret' });
+    await hostProc.start();
+
+    expect((await fetch(`${hostProc.baseUrl}/api/browse`)).status).toBe(401);
+    const headers = { Cookie: await hostProc.login() };
+    expect((await fetch(`${hostProc.baseUrl}/api/browse`, { headers })).status).toBe(200);
+
+    await hostProc.stop();
+  }, 30_000);
+
+  it('refuses the right password after 3 wrong ones', async () => {
+    hostProc = new DriftProcess({ cwd: hostDir, password: 'correct' });
+    await hostProc.start();
+    const ls = (password: string) =>
+      runDriftCli(['ls', '--target', `127.0.0.1:${hostProc.port}`, '--password', password], { cwd: hostDir });
+
+    for (let i = 0; i < 3; i++) expect(() => ls('wrong')).toThrow(/authentication failed/i);
+    expect(() => ls('correct')).toThrow(/too many wrong passwords/i);
+    await expect(hostProc.login()).rejects.toThrow(/429/);
+
+    await hostProc.stop();
+  }, 30_000);
 });
 
 describe('--disable-ui flag', () => {

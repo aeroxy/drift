@@ -40,9 +40,12 @@ impl PasswordGuard {
     pub fn attempt(&self, client: IpAddr, is_correct: impl FnOnce() -> bool) -> Attempt {
         let mut failures = self.failures.lock().unwrap();
         let now = Instant::now();
-        failures.retain(|_, f| now.duration_since(f.last) < self.cooldown);
+        let is_recent = |f: &Failures| now.duration_since(f.last) < self.cooldown;
 
-        if let Some(f) = failures.get(&client).filter(|f| f.count >= self.max_attempts) {
+        if let Some(f) = failures
+            .get(&client)
+            .filter(|f| is_recent(f) && f.count >= self.max_attempts)
+        {
             let left = self.cooldown - now.duration_since(f.last);
             return Attempt::CoolingDown(left.as_secs() + u64::from(left.subsec_nanos() > 0));
         }
@@ -51,6 +54,7 @@ impl PasswordGuard {
             return Attempt::Accepted;
         }
 
+        failures.retain(|_, f| is_recent(f));
         let f = failures.entry(client).or_insert(Failures { count: 0, last: now });
         f.count += 1;
         f.last = now;

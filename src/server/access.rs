@@ -151,11 +151,13 @@ pub async fn same_origin_only(
         }
     }
 
-    // Embedding an API URL, as in <img src>, sends no Origin. Links to the page are fine.
+    // Catches what Origin misses: embedded API URLs, as in <img src>, send none, and it
+    // is compared without the scheme. Links to the page are fine.
     let other_site = headers
         .get("sec-fetch-site")
         .is_some_and(|site| site == "cross-site" || site == "same-site");
-    if other_site && req.uri().path().starts_with("/api/") {
+    let path = req.uri().path();
+    if other_site && (path == "/ws" || path.starts_with("/api/")) {
         return (StatusCode::FORBIDDEN, "Cross-origin request refused.").into_response();
     }
 
