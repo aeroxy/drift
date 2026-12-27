@@ -465,7 +465,9 @@ describe('web access without a password', () => {
       expect((await request(drift, '/', { headers })).status, site).toBe(200);
     }
     for (const site of ['same-origin', 'none']) {
-      expect((await request(drift, '/api/browse', { headers: { 'Sec-Fetch-Site': site } })).status, site).toBe(200);
+      const headers = { 'Sec-Fetch-Site': site };
+      expect((await request(drift, '/api/browse', { headers })).status, site).toBe(200);
+      expect(await wsUpgradeStatus(drift, { ...headers, Origin: drift.baseUrl }), site).toBe(101);
     }
   });
 
