@@ -91,10 +91,11 @@ function peerRefusal(drift: DriftProcess, headers: Record<string, string>): Prom
       if (msg.type === 'KeyExchange') ws.send(JSON.stringify({ type: 'KeyExchange', public_key: bytes, protocol_version: 3 }));
       if (msg.type === 'AuthChallenge') ws.send(JSON.stringify({ type: 'AuthResponse', proof: bytes }));
       if (msg.type === 'Error') {
-        ws.terminate();
         resolve(msg.message);
+        ws.terminate();
       }
     });
+    ws.once('close', () => reject(new Error('closed without an error message')));
     ws.once('error', reject);
   });
 }
@@ -393,6 +394,7 @@ describe('cooldown after wrong passwords', () => {
     await start();
     for (let i = 0; i < 3; i++) await signIn('wrong', `203.0.113.${i}`);
     expect((await signIn(PASSWORD, '203.0.113.9')).status).toBe(429);
+    expect(await peerRefusal(drift, { 'X-Forwarded-For': '203.0.113.9' })).toMatch(/too many wrong passwords/i);
   }, 30_000);
 
   it('counts each client behind a local reverse proxy separately with --trust-proxy', async () => {
