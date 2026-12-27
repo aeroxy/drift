@@ -7,6 +7,9 @@ use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// Keeps memory and cleanup time bounded when someone tries from very many addresses.
+const MAX_CLIENTS: usize = 10_000;
+
 pub struct PasswordGuard {
     max_attempts: u32,
     cooldown: Duration,
@@ -55,6 +58,12 @@ impl PasswordGuard {
         }
 
         failures.retain(|_, f| is_recent(f));
+        if failures.len() >= MAX_CLIENTS && !failures.contains_key(&client) {
+            let oldest = failures.iter().min_by_key(|(_, f)| f.last).map(|(ip, _)| *ip);
+            if let Some(ip) = oldest {
+                failures.remove(&ip);
+            }
+        }
         let f = failures.entry(client).or_insert(Failures { count: 0, last: now });
         f.count += 1;
         f.last = now;
@@ -118,6 +127,24 @@ mod tests {
         // The count starts over too, so one more mistake does not lock again
         assert_eq!(guard.attempt(CLIENT, || false), Attempt::Wrong);
         assert_eq!(guard.attempt(CLIENT, || true), Attempt::Accepted);
+    }
+
+    #[test]
+    fn remembers_a_limited_number_of_clients() {
+        let guard = PasswordGuard::new(1, Duration::from_secs(60));
+        let client = |i: usize| IpAddr::from((i as u32).to_be_bytes());
+        for i in 0..=MAX_CLIENTS {
+            assert_eq!(guard.attempt(client(i), || false), Attempt::Wrong);
+        }
+        assert_eq!(guard.failures.lock().unwrap().len(), MAX_CLIENTS);
+
+        // The oldest one made room for the newest
+        assert!(matches!(guard.attempt(client(1), || true), Attempt::CoolingDown(_)));
+        assert!(matches!(
+            guard.attempt(client(MAX_CLIENTS), || true),
+            Attempt::CoolingDown(_)
+        ));
+        assert_eq!(guard.attempt(client(0), || true), Attempt::Accepted);
     }
 
     #[test]
